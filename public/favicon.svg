@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <!-- Dark background -->
+  <rect width="32" height="32" rx="6" fill="#0a0a0a"/>
+  <!-- Play triangle in amber -->
+  <path d="M11 8.5L24.5 16L11 23.5V8.5Z" fill="#F5A623"/>
+  <!-- Film strip notches -->
+  <rect x="8" y="8" width="2" height="3" rx="0.5" fill="#F5A623" opacity="0.5"/>
+  <rect x="8" y="21" width="2" height="3" rx="0.5" fill="#F5A623" opacity="0.5"/>
+</svg>
