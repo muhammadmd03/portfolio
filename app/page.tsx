@@ -6,8 +6,15 @@ import HowIEdit from "@/components/sections/HowIEdit";
 import SelectedWork from "@/components/sections/SelectedWork";
 import Skills from "@/components/sections/Skills";
 import Contact from "@/components/sections/Contact";
+import { getPublicVideos } from "@/lib/videos";
 
-export default function Home() {
+// The page is static and served from cache. Admin changes revalidate it
+// instantly; this hourly refresh is only a safety net.
+export const revalidate = 3600;
+
+export default async function Home() {
+  const videos = await getPublicVideos();
+
   return (
     <>
       <Navbar />
@@ -15,7 +22,7 @@ export default function Home() {
         <Hero />
         <About />
         <HowIEdit />
-        <SelectedWork />
+        <SelectedWork videos={videos} />
         <Skills />
         <Contact />
       </main>

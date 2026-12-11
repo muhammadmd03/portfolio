@@ -38,18 +38,16 @@ social: {
 },
 ```
 
-### Add project videos
+### Add / remove videos (admin panel)
 
-Find the `projects` array and fill in the YouTube video ID (the part after `?v=` in a YouTube URL):
+Videos are no longer in code. Go to **/admin**, log in with your admin password, and:
 
-```ts
-{
-  id: "project-1",
-  title: "The Deep Work Method",
-  youtubeId: "dQw4w9WgXcQ",  // ← paste your video ID here
-  // ...
-},
-```
+- paste any YouTube link (`watch?v=`, `youtu.be/`, `/shorts/`, `/embed/`), add a title, pick **Podcast**, **Reels** or **Animation** → **Add video**
+- use ↑ / ↓ to reorder within a category, **Delete** to remove
+
+Changes appear on the homepage immediately. Videos are stored in Upstash Redis; the first time the site reads the database it seeds it with the original four videos.
+
+Required environment variables (see `.env.example`): `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `KV_REST_API_URL`, `KV_REST_API_TOKEN`. Without the Redis variables (e.g. plain `npm run dev`), the homepage shows the four seed videos and the admin panel reports that storage is not configured.
 
 ### Add your photo
 

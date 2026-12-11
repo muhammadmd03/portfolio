@@ -1,8 +1,21 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
-import { projects, type Project, type FilterValue } from "@/data/projects";
+import {
+  CATEGORY_LABELS,
+  VIDEO_CATEGORIES,
+  extractYouTubeId,
+  type Video,
+  type VideoCategory,
+} from "@/lib/video-shared";
+
+type FilterValue = "all" | VideoCategory;
+
+/** A video with its YouTube ID already resolved (invalid links are dropped). */
+interface PlayableVideo extends Video {
+  youtubeId: string;
+}
 
 // ─── Lazy YouTube facade ─────────────────────────────────────────────────────
 // Shows the YouTube thumbnail + amber play button.
@@ -17,20 +30,29 @@ function getFallbackThumbnailUrl(youtubeId: string): string {
 }
 
 interface VideoFacadeProps {
-  project: Project;
+  video: PlayableVideo;
   aspectClass: string; // Tailwind aspect ratio class
 }
 
-function VideoFacade({ project, aspectClass }: VideoFacadeProps) {
+function VideoFacade({ video, aspectClass }: VideoFacadeProps) {
   const [playing, setPlaying] = useState(false);
-  const [imgSrc, setImgSrc] = useState(getThumbnailUrl(project.youtubeId));
+  const [imgSrc, setImgSrc] = useState(getThumbnailUrl(video.youtubeId));
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  // Catch images that finished loading before React hydrated (onLoad missed).
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth > 0 && img.naturalWidth <= 120) {
+      setImgSrc(getFallbackThumbnailUrl(video.youtubeId));
+    }
+  }, [video.youtubeId]);
 
   if (playing) {
     return (
       <div className={`relative ${aspectClass} w-full bg-black`}>
         <iframe
-          src={`https://www.youtube.com/embed/${project.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
-          title={project.title}
+          src={`https://www.youtube.com/embed/${video.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
+          title={video.title}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowFullScreen
           className="absolute inset-0 w-full h-full border-0"
@@ -43,14 +65,22 @@ function VideoFacade({ project, aspectClass }: VideoFacadeProps) {
     <button
       className={`relative ${aspectClass} w-full bg-black overflow-hidden group/play cursor-pointer block`}
       onClick={() => setPlaying(true)}
-      aria-label={`Play ${project.title}`}
+      aria-label={`Play ${video.title}`}
     >
       {/* Thumbnail */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={imgRef}
         src={imgSrc}
-        alt={`Thumbnail for ${project.title}`}
-        onError={() => setImgSrc(getFallbackThumbnailUrl(project.youtubeId))}
+        alt={`Thumbnail for ${video.title}`}
+        onError={() => setImgSrc(getFallbackThumbnailUrl(video.youtubeId))}
+        onLoad={(e) => {
+          // Videos without an HD thumbnail get YouTube's 120px grey placeholder
+          // (served as a normal image, so onError never fires) — fall back.
+          if (e.currentTarget.naturalWidth <= 120 && imgSrc !== getFallbackThumbnailUrl(video.youtubeId)) {
+            setImgSrc(getFallbackThumbnailUrl(video.youtubeId));
+          }
+        }}
         className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover/play:scale-105"
       />
       {/* Dark overlay */}
@@ -67,34 +97,25 @@ function VideoFacade({ project, aspectClass }: VideoFacadeProps) {
   );
 }
 
-// ─── Tool tags ───────────────────────────────────────────────────────────────
-function ToolTags({ tools }: { tools: string[] }) {
-  return (
-    <div className="flex flex-wrap gap-1.5" role="list" aria-label="Tools used">
-      {tools.map((tool) => (
-        <span
-          key={tool}
-          role="listitem"
-          className="text-[10px] font-body px-2 py-0.5 rounded-full border border-border text-text-muted"
-        >
-          {tool}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 // ─── Format badge ────────────────────────────────────────────────────────────
-function FormatBadge({ format }: { format: Project["format"] }) {
+function FormatBadge({ category }: { category: VideoCategory }) {
   return (
     <span className="text-[10px] font-body font-medium px-2 py-0.5 rounded-full border border-accent/40 text-accent">
-      {format === "9:16" ? "Reel 9:16" : "16:9"}
+      {category === "reels" ? "Reel 9:16" : "16:9"}
     </span>
   );
 }
 
-// ─── Featured card (large 16:9) ───────────────────────────────────────────────
-function FeaturedCard({ project }: { project: Project }) {
+// ─── Wide card (16:9) — podcast + animation ──────────────────────────────────
+function WideCard({
+  video,
+  index,
+  large = false,
+}: {
+  video: PlayableVideo;
+  index: number;
+  large?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-60px" });
 
@@ -103,33 +124,27 @@ function FeaturedCard({ project }: { project: Project }) {
       ref={ref}
       initial={{ opacity: 0, y: 28 }}
       animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-      className="mb-10"
+      transition={{ delay: (index % 2) * 0.1, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
     >
       <article
         className="rounded-lg overflow-hidden border border-border bg-surface hover:border-accent/30 transition-colors duration-500"
-        aria-labelledby={`work-title-${project.id}`}
+        aria-labelledby={`work-title-${video.id}`}
       >
-        {/* Video */}
-        <VideoFacade project={project} aspectClass="aspect-video" />
+        <VideoFacade video={video} aspectClass="aspect-video" />
 
-        {/* Info */}
-        <div className="p-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-2">
-              <FormatBadge format={project.format} />
-            </div>
-            <h3
-              id={`work-title-${project.id}`}
-              className="font-display font-semibold text-xl text-text-primary mb-1"
-            >
-              {project.title}
-            </h3>
-            <p className="font-body text-sm text-text-secondary mb-3">
-              {project.description}
-            </p>
-            <ToolTags tools={project.tools} />
+        <div className={large ? "p-6" : "p-5"}>
+          <div className="flex items-center gap-2 mb-2">
+            <FormatBadge category={video.category} />
           </div>
+          <h3
+            id={`work-title-${video.id}`}
+            className={`font-display font-semibold text-text-primary ${large ? "text-xl" : "text-base"}`}
+          >
+            {video.title}
+          </h3>
+          {video.description && (
+            <p className="font-body text-sm text-text-secondary mt-1">{video.description}</p>
+          )}
         </div>
       </article>
     </motion.div>
@@ -137,7 +152,7 @@ function FeaturedCard({ project }: { project: Project }) {
 }
 
 // ─── Reel card (9:16 phone frame) ────────────────────────────────────────────
-function ReelCard({ project, index }: { project: Project; index: number }) {
+function ReelCard({ video, index }: { video: PlayableVideo; index: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-40px" });
 
@@ -146,11 +161,11 @@ function ReelCard({ project, index }: { project: Project; index: number }) {
       ref={ref}
       initial={{ opacity: 0, y: 32 }}
       animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ delay: index * 0.1, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ delay: (index % 3) * 0.1, duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
     >
       <article
         className="group flex flex-col items-center"
-        aria-labelledby={`work-title-${project.id}`}
+        aria-labelledby={`work-title-${video.id}`}
       >
         {/* Phone frame */}
         <div className="relative w-full max-w-[220px] mx-auto mb-4">
@@ -165,59 +180,109 @@ function ReelCard({ project, index }: { project: Project; index: number }) {
               aria-hidden="true"
             />
             {/* Video */}
-            <VideoFacade project={project} aspectClass="aspect-[9/16]" />
+            <VideoFacade video={video} aspectClass="aspect-[9/16]" />
           </div>
         </div>
 
         {/* Card info below phone */}
         <div className="w-full max-w-[220px] mx-auto">
           <div className="flex items-center gap-2 mb-1.5">
-            <FormatBadge format={project.format} />
+            <FormatBadge category={video.category} />
           </div>
           <h3
-            id={`work-title-${project.id}`}
+            id={`work-title-${video.id}`}
             className="font-display font-semibold text-sm text-text-primary mb-1 group-hover:text-accent transition-colors duration-300"
           >
-            {project.title}
+            {video.title}
           </h3>
-          <p className="font-body text-xs text-text-secondary mb-2 leading-relaxed">
-            {project.description}
-          </p>
-          <ToolTags tools={project.tools} />
+          {video.description && (
+            <p className="font-body text-xs text-text-secondary leading-relaxed">{video.description}</p>
+          )}
         </div>
       </article>
     </motion.div>
   );
 }
 
+// ─── Category layouts ────────────────────────────────────────────────────────
+
+/** Podcast: first video full width, the rest in a 2-column grid (1 col on mobile). */
+function PodcastLayout({ videos }: { videos: PlayableVideo[] }) {
+  const [first, ...rest] = videos;
+  return (
+    <div className="space-y-8">
+      <WideCard video={first} index={0} large />
+      {rest.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+          {rest.map((video, i) => (
+            <WideCard key={video.id} video={video} index={i} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Reels: 3-column grid of phone frames (2 columns on mobile). */
+function ReelsLayout({ videos }: { videos: PlayableVideo[] }) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 sm:gap-x-8 gap-y-10">
+      {videos.map((video, i) => (
+        <ReelCard key={video.id} video={video} index={i} />
+      ))}
+    </div>
+  );
+}
+
+/** Animation: 2-column grid of 16:9 cards (1 col on mobile). */
+function AnimationLayout({ videos }: { videos: PlayableVideo[] }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+      {videos.map((video, i) => (
+        <WideCard key={video.id} video={video} index={i} />
+      ))}
+    </div>
+  );
+}
+
+const LAYOUTS: Record<VideoCategory, (props: { videos: PlayableVideo[] }) => JSX.Element> = {
+  podcast: PodcastLayout,
+  reels: ReelsLayout,
+  animation: AnimationLayout,
+};
+
 // ─── Filter pills ─────────────────────────────────────────────────────────────
 const filters: { label: string; value: FilterValue }[] = [
   { label: "All", value: "all" },
-  { label: "Podcast", value: "podcast" },
-  { label: "Reels", value: "reel" },
-  { label: "Animation", value: "animation" },
+  ...VIDEO_CATEGORIES.map((c) => ({ label: CATEGORY_LABELS[c], value: c })),
 ];
 
+const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+
+function countLabel(n: number): string {
+  const word = NUMBER_WORDS[n] ?? String(n);
+  return `${word} finished video${n === 1 ? "" : "s"}. Click to play.`;
+}
+
 // ─── Main section ─────────────────────────────────────────────────────────────
-export default function SelectedWork() {
+export default function SelectedWork({ videos }: { videos: Video[] }) {
   const headerRef = useRef<HTMLDivElement>(null);
   const headerInView = useInView(headerRef, { once: true, margin: "-60px" });
   const [activeFilter, setActiveFilter] = useState<FilterValue>("all");
 
-  const featured = projects.find((p) => p.featured);
-  const reels = projects.filter((p) => !p.featured);
+  const playable: PlayableVideo[] = videos.flatMap((v) => {
+    const youtubeId = extractYouTubeId(v.youtubeUrl);
+    return youtubeId ? [{ ...v, youtubeId }] : [];
+  });
 
-  // Apply filter
-  const showFeatured =
-    !featured ||
-    activeFilter === "all" ||
-    activeFilter === featured.category;
-
-  const visibleReels =
-    activeFilter === "all"
-      ? reels
-      : reels.filter((p) => p.category === activeFilter);
-
+  const visibleCategories = VIDEO_CATEGORIES.filter(
+    (c) => activeFilter === "all" || activeFilter === c
+  )
+    .map((category) => ({
+      category,
+      items: playable.filter((v) => v.category === category),
+    }))
+    .filter((group) => group.items.length > 0);
 
   return (
     <section
@@ -250,7 +315,7 @@ export default function SelectedWork() {
             transition={{ delay: 0.2, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             className="font-body text-base text-text-secondary max-w-lg"
           >
-            Four finished videos. Click to play.
+            {countLabel(playable.length)}
           </motion.p>
         </div>
 
@@ -279,28 +344,25 @@ export default function SelectedWork() {
           ))}
         </motion.div>
 
-        {/* Featured 16:9 */}
-        {featured && showFeatured && <FeaturedCard project={featured} />}
-
-        {/* Reel row — 3 phone frames */}
-        {visibleReels.length > 0 && (
-          <>
-            <p className="text-xs font-body font-medium tracking-widest uppercase text-text-muted mb-6">
-              Reels
-            </p>
-            {/* Mobile: horizontal snap-scroll; sm+: 3-column grid */}
-            <div className="flex sm:grid sm:grid-cols-3 gap-8 overflow-x-auto sm:overflow-visible pb-6 sm:pb-0 snap-x snap-mandatory sm:snap-none scroll-pl-6">
-              {visibleReels.map((project, index) => (
-                <div key={project.id} className="snap-start flex-shrink-0 w-[220px] sm:w-auto">
-                  <ReelCard project={project} index={index} />
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        {/* Category blocks — All shows Podcast → Reels → Animation, each with a heading */}
+        <div className="space-y-16">
+          {visibleCategories.map(({ category, items }) => {
+            const Layout = LAYOUTS[category];
+            return (
+              <div key={category}>
+                {activeFilter === "all" && (
+                  <p className="text-xs font-body font-medium tracking-widest uppercase text-text-muted mb-6">
+                    {CATEGORY_LABELS[category]}
+                  </p>
+                )}
+                <Layout videos={items} />
+              </div>
+            );
+          })}
+        </div>
 
         {/* Empty state */}
-        {!showFeatured && visibleReels.length === 0 && (
+        {visibleCategories.length === 0 && (
           <p className="text-sm font-body text-text-muted py-12 text-center">
             No videos in this category yet.
           </p>
